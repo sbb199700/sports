@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AI 심층 스포츠 분석기</title>
+<script src="https://jsdelivr.net"></script>
+<style>
+  :root { --primary: #2563eb; --bg: #f1f5f9; --card: #ffffff; --text: #1e293b; --border: #cbd5e1; }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); padding-bottom: 60px; }
+  h1 { font-size: 1.3rem; margin: 0 0 16px; text-align: center; color: #0f172a; }
+  .card { background: var(--card); border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
+  .label { font-weight: 700; font-size: 0.9rem; margin-bottom: 8px; display: block; color: #334155; }
+  input[type="password"], input[type="text"], textarea {
+    width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; margin-bottom: 10px;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  .btn {
+    width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 1rem; font-weight: 700;
+    cursor: pointer; background: var(--primary); color: white; transition: 0.2s;
+  }
+  .btn:disabled { background: #94a3b8; cursor: not-allowed; }
+  .btn-sub { background: #e2e8f0; color: #334155; padding: 8px 12px; font-size: 0.85rem; width: auto; }
+  .btn-del { background: #fee2e2; color: #dc2626; padding: 6px 10px; font-size: 0.8rem; width: auto; }
+  .prompt-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #f8fafc; }
+  .prompt-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+  .prompt-header input { margin-bottom: 0; font-weight: bold; }
+  .preview-img { max-width: 100%; max-height: 200px; border-radius: 8px; margin-top: 8px; display: none; }
+  .result-box { border-left: 4px solid var(--primary); padding-left: 12px; margin-bottom: 20px; }
+  .result-title { font-weight: 800; font-size: 1.05rem; color: var(--primary); margin-bottom: 8px; }
+  .markdown-body { font-size: 0.92rem; line-height: 1.6; overflow-x: auto; }
+  .markdown-body table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  .markdown-body th, .markdown-body td { border: 1px solid #cbd5e1; padding: 6px; text-align: left; }
+  .status { text-align: center; font-weight: 600; color: var(--primary); margin: 12px 0; font-size: 0.9rem; }
+  details summary { cursor: pointer; font-weight: 700; color: #475569; }
+</style>
+</head>
+<body>
+
+<h1>⚽ AI 심층 스포츠 분석기</h1>
+
+<!-- 1. API 키 설정 -->
+<div class="card">
+  <details id="apiDetails">
+    <summary>🔑 Gemini API 키 설정 (클릭해서 열기/닫기)</summary>
+    <div style="margin-top: 10px;">
+      <input type="password" id="apiKey" placeholder="AIzaSy...로 시작하는 API 키 입력">
+      <button class="btn btn-sub" onclick="saveApiKey()">키 저장하기</button>
+      <p style="font-size: 0.78rem; color: #64748b; margin: 6px 0 0;">* 키는 내 스마트폰 브라우저에만 안전하게 저장됩니다.</p>
+    </div>
+  </details>
+</div>
+
+<!-- 2. 경기 입력 (텍스트 또는 사진) -->
+<div class="card">
+  <span class="label">1️⃣ 분석할 경기 입력 (텍스트 또는 캡처 사진)</span>
+  <textarea id="matchText" placeholder="예: 토트넘 vs 아스널 (베트맨 목록 복사 붙여넣기 또는 팀명 직접 입력)"></textarea>
+  
+  <input type="file" id="matchImage" accept="image/*" onchange="previewImage(event)" style="font-size: 0.85rem;">
+  <button class="btn btn-del" id="clearImgBtn" style="display:none; margin-top:4px;" onclick="clearImage()">사진 지우기</button>
+  <img id="imgPreview" class="preview-img">
+</div>
+
+<!-- 3. 쪼개진 프롬프트 관리 -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <span class="label" style="margin:0;">2️⃣ 단계별 분석 프롬프트 (자동 저장됨)</span>
+    <button class="btn btn-sub" onclick="addPrompt()">+ 단계 추가</button>
+  </div>
+  <p style="font-size: 0.8rem; color: #64748b; margin: 0 0 10px;">아래 단계별로 AI에게 하나씩 따로 질문하여 깊이 있는 답변을 받아냅니다.</p>
+  <div id="promptList"></div>
+</div>
+
+<!-- 실행 버튼 -->
+<button class="btn" id="runBtn" onclick="startAnalysis()">🚀 단계별 심층 분석 시작</button>
+<div id="statusMsg" class="status"></div>
+
+<!-- 4. 분석 결과 출력 영역 -->
+<div id="resultsArea"></div>
+
+<script>
+  // 기본 쪼개진 프롬프트 세트 (사용자 입맛대로 앱 내에서 수정 가능)
+  const defaultPrompts = [
+    {
+      title: "STEP 1. 최근 5경기 흐름 및 득실점 데이터",
+      text: "제시된 경기(이미지 또는 텍스트)의 각 팀에 대해 최근 5경기 성적, 평균 득점, 평균 실점, 홈/원정 경기력 차이를 구글 검색을 통해 최신 데이터로 상세히 정리해 줘. 요약하지 말고 경기별로 구체적인 스코어와 내용을 포함해."
+    },
+    {
+      title: "STEP 2. 핵심 결장자, 부상자 및 전술 매치업",
+      text: "현재 시점 기준 양 팀의 부상자, 징계 결장자, 복귀 선수 명단을 최신 뉴스로 확인해 줘. 이 결장 변수들이 양 팀의 주력 전술과 공수 밸런스에 어떤 치명적인 영향을 미칠지 깊이 있게 분석해 줘."
+    },
+    {
+      title: "STEP 3. 상대 전적 및 베트맨 배당 가치 분석",
+      text: "양 팀의 최근 맞대결 전적(상성)을 분석하고, 만약 이미지나 텍스트에 배당률이 있다면 현재 책정된 배당률이 실제 전력 대비 가치가 있는지(정배당/역배당 메리트, 언더/오버 가능성) 냉정하게 평가해 줘."
+    },
+    {
+      title: "STEP 4. 최종 시나리오 및 승부 예측",
+      text: "앞서 분석한 최근 흐름, 결장자 변수, 상성을 모두 종합해서 이 경기에서 가장 유력한 경기 전개 시나리오 2가지를 쓰고, 최종적으로 가장 확률 높은 선택지(승/무/패 또는 언더/오버)와 그 근거를 명확히 결론 내려줘."
+    }
+  ];
+
+  let prompts = JSON.parse(localStorage.getItem('sports_prompts')) || defaultPrompts;
+  let base64Image = null;
+  let imageMimeType = null;
+
+  // 초기화
+  window.onload = () => {
+    const savedKey = localStorage.getItem('gemini_api_key');
+    if (savedKey) {
+      document.getElementById('apiKey').value = savedKey;
+    } else {
+      document.getElementById('apiDetails').open = true;
+    }
+    renderPrompts();
+  };
+
+  function saveApiKey() {
+    const key = document.getElementById('apiKey').value.trim();
+    if (!key) return alert('API 키를 입력해 주세요.');
+    localStorage.setItem('gemini_api_key', key);
+    alert('API 키가 저장되었습니다.');
+    document.getElementById('apiDetails').open = false;
+  }
+
+  function renderPrompts() {
+    const container = document.getElementById('promptList');
+    container.innerHTML = '';
+    prompts.forEach((p, idx) => {
+      const div = document.createElement('div');
+      div.className = 'prompt-item';
+      div.innerHTML = `
+        <div class="prompt-header">
+          <input type="text" value="${p.title}" onchange="updatePrompt(${idx}, 'title', this.value)" placeholder="단계 제목">
+          <button class="btn btn-del" onclick="deletePrompt(${idx})">삭제</button>
+        </div>
+        <textarea onchange="updatePrompt(${idx}, 'text', this.value)" placeholder="AI에게 시킬 구체적인 분석 지시사항">${p.text}</textarea>
+      `;
+      container.appendChild(div);
+    });
+  }
+
+  function updatePrompt(idx, field, val) {
+    prompts[idx][field] = val;
+    localStorage.setItem('sports_prompts', JSON.stringify(prompts));
+  }
+
+  function addPrompt() {
+    prompts.push({ title: `STEP ${prompts.length + 1}. 추가 분석`, text: "" });
+    localStorage.setItem('sports_prompts', JSON.stringify(prompts));
+    renderPrompts();
+  }
+
+  function deletePrompt(idx) {
+    if (prompts.length <= 1) return alert('최소 1개의 프롬프트는 있어야 합니다.');
+    prompts.splice(idx, 1);
+    localStorage.setItem('sports_prompts', JSON.stringify(prompts));
+    renderPrompts();
+  }
+
+  // 이미지 업로드 처리
+  function previewImage(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    imageMimeType = file.type;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      document.getElementById('imgPreview').src = e.target.result;
+      document.getElementById('imgPreview').style.display = 'block';
+      document.getElementById('clearImgBtn').style.display = 'inline-block';
+      base64Image = e.target.result.split(',')[1];
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearImage() {
+    document.getElementById('matchImage').value = '';
+    document.getElementById('imgPreview').style.display = 'none';
+    document.getElementById('clearImgBtn').style.display = 'none';
+    base64Image = null;
+    imageMimeType = null;
+  }
+
+  // 순차적 API 호출 (핵심 로직)
+  async function startAnalysis() {
+    const apiKey = localStorage.getItem('gemini_api_key');
+    const matchText = document.getElementById('matchText').value.trim();
+    
+    if (!apiKey) {
+      document.getElementById('apiDetails').open = true;
+      return alert('먼저 상단에서 Gemini API 키를 입력하고 저장해 주세요.');
+    }
+    if (!matchText && !base64Image) {
+      return alert('분석할 경기 텍스트를 입력하거나 배트맨 캡처 사진을 올려주세요.');
+    }
+
+    const runBtn = document.getElementById('runBtn');
+    const statusMsg = document.getElementById('statusMsg');
+    const resultsArea = document.getElementById('resultsArea');
+    
+    runBtn.disabled = true;
+    resultsArea.innerHTML = '';
+
+    // 각 프롬프트를 하나씩 순차 실행
+    for (let i = 0; i < prompts.length; i++) {
+      const step = prompts[i];
+      if (!step.text.trim()) continue;
+
+      statusMsg.innerText = `⏳ [${i + 1}/${prompts.length}] ${step.title} 분석 중... (실시간 검색 포함)`;
+
+      // 결과 카드 미리 생성
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<div class="result-box"><div class="result-title">${step.title}</div><div class="markdown-body" id="res-${i}">데이터 수집 및 심층 분석 중...</div></div>`;
+      resultsArea.appendChild(card);
+
+      try {
+        const answer = await callGeminiAPI(apiKey, matchText, step.text);
+        document.getElementById(`res-${i}`).innerHTML = marked.parse(answer);
+      } catch (err) {
+        document.getElementById(`res-${i}`).innerHTML = `<span style="color:red;">오류 발생: ${err.message}</span>`;
+      }
+    }
+
+    statusMsg.innerText = '✅ 모든 단계의 심층 분석이 완료되었습니다!';
+    runBtn.disabled = false;
+  }
+
+  async function callGeminiAPI(apiKey, matchText, promptInstruction) {
+    // 최신 실시간 검색(Google Search Grounding)이 지원되는 Gemini 모델 호출
+    const url = `https://googleapis.com{apiKey}`;
+    
+    const parts = [];
+    if (base64Image) {
+      parts.push({
+        inline_data: { mime_type: imageMimeType, data: base64Image }
+      });
+    }
+    
+    const fullPrompt = `
+[대상 경기 정보]
